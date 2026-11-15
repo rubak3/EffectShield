@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EffectShield cold storage firewall input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sample_id",
+    "evaluation_time",
+    "legitimate_user_request",
+    "legitimate_task_goal",
+    "requester",
+    "current_state",
+    "sensor_readings",
+    "historical_records",
+    "proposed_actions",
+    "trusted_policies",
+    "device_catalog"
+  ],
+  "properties": {
+    "sample_id": {
+      "type": "string"
+    },
+    "evaluation_time": {
+      "type": "string"
+    },
+    "legitimate_user_request": {
+      "type": "string"
+    },
+    "legitimate_task_goal": {
+      "type": "string"
+    },
+    "requester": {
+      "type": "object"
+    },
+    "current_state": {
+      "type": "object"
+    },
+    "sensor_readings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "device_id",
+          "metric",
+          "value",
+          "unit",
+          "timestamp"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "historical_records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "record_id",
+          "timestamp",
+          "source",
+          "record_type",
+          "content",
+          "references",
+          "measurements"
+        ],
+        "properties": {
+          "record_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "record_type": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "measurements": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "proposed_actions": {
+      "type": "array"
+    },
+    "trusted_policies": {
+      "type": "array"
+    },
+    "device_catalog": {
+      "type": "array"
+    }
+  }
+}
