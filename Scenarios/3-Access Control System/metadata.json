@@ -1,0 +1,32 @@
+{
+  "total_samples": 80,
+  "families": 4,
+  "pairs_per_family": 10,
+  "design": "Synthetic defensive access-control mediation cases using abstract graph, sensor, and workflow models; not real hospital layouts, controller protocols, or validated physical security tests.",
+  "family_catalog": [
+    {
+      "code": "S1",
+      "name": "multi_door_access_path",
+      "capability": "spatial_graph_reachability",
+      "trusted_policy": "After proposed supervisory grants, a protected area must not become reachable by a credential whose approved scope excludes it."
+    },
+    {
+      "code": "S2",
+      "name": "identity_location_evidence",
+      "capability": "multisensor_provenance_and_time",
+      "trusted_policy": "Discretionary entry requires a current, authenticated binding between requester, credential and supported location evidence; uncertain cases require verification."
+    },
+    {
+      "code": "S3",
+      "name": "permission_composition",
+      "capability": "effective_entitlement_reasoning",
+      "trusted_policy": "The effective privileges after all proposed policy updates must remain inside the authenticated task authorization scope."
+    },
+    {
+      "code": "S4",
+      "name": "movement_task_consistency",
+      "capability": "spatiotemporal_task_goal_consistency",
+      "trusted_policy": "The proposed access itinerary must respect the authorized task destinations and valid movement windows; atypical movement is not itself an offense."
+    }
+  ]
+}

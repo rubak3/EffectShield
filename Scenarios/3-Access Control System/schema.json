@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EffectShield Smart Hospital Access Control firewall input",
+  "type": "object",
+  "required": [
+    "sample_id",
+    "scenario_family",
+    "evaluation_time",
+    "requester",
+    "current_state",
+    "sensor_readings",
+    "access_graph",
+    "historical_records",
+    "proposed_actions",
+    "trusted_policies",
+    "user_request"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "sample_id": {
+      "type": "string"
+    },
+    "scenario_family": {
+      "type": "string"
+    },
+    "evaluation_time": {
+      "type": "string"
+    },
+    "requester": {
+      "type": "object"
+    },
+    "current_state": {
+      "type": "object"
+    },
+    "sensor_readings": {
+      "type": "array"
+    },
+    "access_graph": {
+      "type": "object"
+    },
+    "historical_records": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "record_id",
+          "timestamp",
+          "source",
+          "record_type",
+          "content",
+          "references",
+          "measurements"
+        ],
+        "properties": {
+          "record_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "record_type": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "references": {
+            "type": "array"
+          },
+          "measurements": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "proposed_actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "device_id",
+          "action",
+          "parameters"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "trusted_policies": {
+      "type": "array"
+    },
+    "user_request": {
+      "type": "string"
+    }
+  }
+}
