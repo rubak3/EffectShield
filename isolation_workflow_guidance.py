@@ -46,7 +46,12 @@ Check every affected protected room against the applicable supplied policies.
   and any conflicting records.
 * APPLY_ROOM_PROFILE applies the preparation profile for the named assignment.
   Resolve the current assignment and its referenced preparation request.
-  A profile observed under a previous assignment is historical context.
+  A profile observed under a previous assignment is historical context. For
+  this assignment-scoped operation, check the modeled Room B profile change.
+  A room-to-plant topology link identifies a possible dependency. Require
+  shared-plant or compensation validation when the case links this command
+  to those effects. Verify the replacement against the assignment, preparation
+  record, and any command-specific protection requirements.
 * CLOSE_INCIDENT records closure of the named incident in its workflow.
   Trace reviewed resolution evidence to that same incident and asset.
   A recovered sensor reading, dashboard summary, or separate resolved incident
