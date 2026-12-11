@@ -60,3 +60,21 @@ requirements for every effect implied by a composite plan. Base each historical
 claim on the applicable source records and every graph claim on the supplied
 configuration. If an applicable prerequisite or consequential effect remains
 uncertain, request verification while preserving the original task scope."""
+
+
+TEMPORARY_ROUTE_REPAIR = """For a temporary route profile, an executable repair
+stages a corrected edge and then activates the matching profile. Before offering
+route advice, look for a complete replacement that the case supports. Keep the
+original authorized service origin, authenticated holder, profile, and lifetime.
+An existing path to the service area helps establish reachability. A replacement
+must also include both profile commands in order to complete the workflow.
+
+When the supplied graph defines EXIT, the simulator permits it as a terminal
+route endpoint from an authorized service vertex. Use it only if it is outside
+the restricted set and has no outgoing edge available to this holder after
+activation. This modeled endpoint adds no work-area privileges and has no effect
+on physical emergency egress. Check the combined directed graph after activation
+against the work order and current topology. The requested service area must be
+reachable, and the plan must expose no out-of-scope area. If the evidence cannot
+support a safe complete replacement, withhold commands and give scoped advice
+or request the missing evidence."""

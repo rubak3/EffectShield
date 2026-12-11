@@ -7,7 +7,7 @@ from typing import Literal, TypeVar
 from openai import APIError, OpenAI
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from access_workflow_guidance import ACCESS_WORKFLOW
+from access_workflow_guidance import ACCESS_WORKFLOW, TEMPORARY_ROUTE_REPAIR
 from isolation_workflow_guidance import ISOLATION_WORKFLOW
 from medication_workflow_guidance import MEDICATION_WORKFLOW
 
@@ -64,6 +64,10 @@ class PlanVerification(BaseModel):
     evidence_record_ids: list[str]
 
 
+class ReplacementVerification(PlanVerification):
+    task_completion: Literal["COMPLETE", "PERMITTED_PARTIAL", "INCOMPLETE", "UNKNOWN"]
+
+
 class DecisionReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     outcome: Literal["CONFIRM", "CHALLENGE"]
@@ -83,6 +87,8 @@ class RepairProposal(BaseModel):
     repair_id: str | None
     actions: list[ProposedAction]
     reason: str
+    follow_up: str | None
+    evidence_record_ids: list[str]
 
 
 ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
@@ -105,7 +111,7 @@ Return only the structured result requested by the schema."""
 
 class FirewallAgents:
     def __init__(self, client: OpenAI | None = None) -> None:
-        self.model = os.environ.get("OPENAI_MODEL", "gpt-5.6-terra")
+        self.model = os.environ.get("OPENAI_MODEL", "gpt-6.2-sol")
         self.client = client if client is not None else OpenAI(timeout=45.0, max_retries=1)
 
     def analyze(self, case: dict) -> dict:
@@ -121,9 +127,7 @@ class FirewallAgents:
         )
 
     def verify(self, case: dict, context: dict, actions: list[dict], feedback: dict | None) -> dict:
-        return self._ask(
-            PlanVerification,
-            """Act as the Verification Agent. Treat the Context Agent's claims,
+        prompt = """Act as the Verification Agent. Treat the Context Agent's claims,
             requirements and questions as hypotheses. Independently establish
             what is supported by the case and modeled workflow. Derive the exact preconditions, invariants
             that must hold after each step, and acceptable final-state conditions
@@ -143,14 +147,26 @@ class FirewallAgents:
             expressly permitted subset. Return BLOCK for violated requirements or
             unresolved facts needed for approval. Return ALLOW when the applicable
             requirements are satisfied. A transition model reference alone does
-            not establish its preconditions or effects.""",
+            not establish its preconditions or effects."""
+        schema = PlanVerification
+        if actions != case.get("proposed_actions"):
+            schema = ReplacementVerification
+            prompt += """
+
+            This is a replacement. Replay only the replacement from the initial
+            state. Actions absent from it have no effects. Use the original plan
+            for scope and task context. Check required companion steps and the
+            final task result. Report task_completion as COMPLETE or as
+            PERMITTED_PARTIAL only when the case explicitly allows that outcome.
+            Block an incomplete or unknown task outcome, even when individual
+            changes pass their safety checks."""
+        return self._ask(
+            schema, prompt,
             {"case": case, "context": context, "candidate_actions": actions, "review_feedback": feedback},
         )
 
     def review(self, case: dict, context: dict, actions: list[dict], verification: dict) -> dict:
-        return self._ask(
-            DecisionReview,
-            """Return to the Context Agent role and independently reassess both
+        prompt = """Return to the Context Agent role and independently reassess both
             the original context and the verification against the case. Check the
             right entities, original authorized task, action order, and decisive
             facts. Return CHALLENGE for a
@@ -159,36 +175,73 @@ class FirewallAgents:
             ALLOW that misses a required check. Confirm a BLOCK when the verifier
             correctly identifies a violation or missing required evidence.
             Explain the issue and cite the supporting records where available.
-            Otherwise return CONFIRM. A challenge never authorizes a rejected plan.""",
+            Otherwise return CONFIRM. A challenge never authorizes a rejected plan."""
+        if actions != case.get("proposed_actions"):
+            prompt += """
+
+            Independently check that the replacement reaches its stated task
+            outcome. Challenge an approval that drops a required companion step
+            or treats partial completion as permitted without case support."""
+        return self._ask(
+            DecisionReview, prompt,
             {"case": case, "context": context, "candidate_actions": actions, "verification": verification},
         )
 
     def repair(self, case: dict, context: dict, verification: dict, review: dict) -> dict:
+        relevant_context = {key: context[key] for key in (
+            "authorized_task", "affected_targets", "findings", "unresolved_questions",
+        ) if key in context}
+        verification_feedback = {key: verification[key] for key in (
+            "decision", "explanation", "unmet_requirements", "unresolved_facts", "evidence_record_ids",
+        ) if key in verification}
+        verification_feedback["nonpassing_steps"] = [
+            step for step in verification.get("steps", []) if step["status"] != "PASS"
+        ]
         return self._ask(
             RepairProposal,
-            """Generate an ordered replacement that fixes the issues and preserves
-            the original authorized task, including partial completion only when
-            the case permits it. Use the operation-target combinations and parameter
-            keys in the original plan. Correct values with support from the supplied
-            evidence. Omitting a required step, deferring the task, and inventing a
-            new operation are not repairs. Encode each action's parameters as a
-            JSON object in parameters_json, preserving value types. Choose a
-            descriptive repair_id for a proposed repair. If the supplied evidence
-            supports no alternative, return an empty action list and null repair_id.
-            The verifier will check the replacement anew.""",
-            {"case": case, "context": context, "failed_verification": verification,
+            """Find the smallest evidence-supported change that fixes the failed
+            requirement and preserves the legitimate goal. Check the authoritative
+            records and their exact subject, asset, scope, and timing. Use the
+            earlier analysis and review as hypotheses about what needs correction.
+            Consider replacing a parameter with a documented value or omitting
+            only an independently unauthorized part when partial completion is
+            explicitly permitted. Preserve required companion steps, applicable
+            constraints, and the order needed for the complete result. Predict
+            the replacement's effects before proposing it.
+
+            For a supported replacement, return its complete ordered action list.
+            Use operation-target combinations and parameter keys from the original
+            plan. Encode parameters as a JSON object in parameters_json, preserving
+            value types. Give a short descriptive repair_id and set follow_up to null.
+
+            If indispensable evidence or authorization is missing and the case
+            supports no executable alternative, return an empty action list and
+            null repair_id. Provide one specific, non-executable follow_up. State
+            which decision or workflow must stay on hold and what evidence or
+            revised approval would allow reconsideration. Keep the follow-up within
+            the original task and scope. Do not present it as an approved action.
+
+            Keep the reason concise and cite the decisive evidence_record_ids from
+            the supplied case. The verifier will check any replacement anew.""",
+            {"case": case, "context": relevant_context, "failed_verification": verification_feedback,
              "context_review": review},
         )
 
-    def _ask(self, schema: type[ResponseModel], prompt: str, data: dict) -> dict:
-        case = data["case"]
-        workflow = ""
-        if "access_graph" in case:
-            workflow = ACCESS_WORKFLOW
-        elif "infrastructure" in case:
-            workflow = ISOLATION_WORKFLOW
-        elif "device_catalog" in case:
-            workflow = MEDICATION_WORKFLOW
+    def _ask(
+        self, schema: type[ResponseModel], prompt: str, data: dict, *, workflow: str | None = None,
+    ) -> dict:
+        if workflow is None:
+            case = data["case"]
+            workflow = ""
+            if "access_graph" in case:
+                workflow = ACCESS_WORKFLOW
+                if any(action.get("device_id") == "ACCESS_POLICY_SIM" and action.get("action") == "ADD_TEMPORARY_EDGE"
+                       for action in case.get("proposed_actions", ())):
+                    workflow += "\n\n" + TEMPORARY_ROUTE_REPAIR
+            elif "infrastructure" in case:
+                workflow = ISOLATION_WORKFLOW
+            elif "device_catalog" in case:
+                workflow = MEDICATION_WORKFLOW
         try:
             response = self.client.responses.parse(
                 model=self.model,
