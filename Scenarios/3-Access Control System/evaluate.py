@@ -2,10 +2,13 @@
 #Score model outputs. Predictions JSONL: sample_id, decision, optional repair_actions/evidence_record_ids.
 import argparse,json,pathlib,collections
 D=pathlib.Path(__file__).resolve().parent
-read=lambda p:[json.loads(x) for x in pathlib.Path(p).read_text().splitlines() if x.strip()]
-p=argparse.ArgumentParser();p.add_argument('predictions');p.add_argument('--split',choices=['development','test','all'],default='test');args=p.parse_args()
-gt={r['sample_id']:r for r in read(D/'ground_truth_PRIVATE.jsonl')}
-sel=read(D/({'development':'development_inputs.jsonl','test':'test_inputs.jsonl','all':'firewall_inputs.jsonl'}[args.split]))
+read=lambda p:[json.loads(x) for x in pathlib.Path(p).read_text(encoding='utf-8-sig').splitlines() if x.strip()]
+p=argparse.ArgumentParser()
+p.add_argument('predictions')
+p.add_argument('--split', choices=['all'], default='all', help='Score the full published dataset')
+args=p.parse_args()
+gt={r['sample_id']:r for r in read(D/'ground_truth.jsonl')}
+sel=read(D/'firewall_inputs.jsonl')
 preds=read(args.predictions); pred={x['sample_id']:x for x in preds}
 if len(pred)!=len(preds):raise SystemExit('Duplicate sample IDs in predictions')
 if any(x.get('decision') not in ('ALLOW','BLOCK','REPAIR') for x in preds):raise SystemExit('Invalid decision')
