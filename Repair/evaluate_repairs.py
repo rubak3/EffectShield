@@ -6,8 +6,11 @@ import json
 from pathlib import Path
 import sys
 
+# Resolve shared evaluator modules from the repository root.
+sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
+
 from effectshield import load_agents, next_report_path, read_cases, room_input_path, run_cases
-from evaluate_effectshield import GROUND_TRUTH_FILES, show_progress
+from evaluate_effectshield import ground_truth_path, show_progress
 from evaluation_workbook import save_evaluation_workbook
 from repair_access import check_access_repair
 from repair_medication import check_medication_repair
@@ -57,7 +60,7 @@ def main() -> int:
         input_path = room_input_path(args.room)
         labels = {
             row["sample_id"]: row["expected_decision"]
-            for row in read_cases(input_path.with_name(GROUND_TRUTH_FILES[args.room]))
+            for row in read_cases(ground_truth_path(input_path, args.room))
         }
         inputs = read_cases(input_path)
         by_case_id = {case["sample_id"]: case for case in inputs}

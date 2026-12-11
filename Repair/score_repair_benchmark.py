@@ -1,20 +1,25 @@
 """Score saved repair recommendations and replacement plans without model calls."""
 
 import argparse
+from importlib import import_module
 import json
 from pathlib import Path
 import sys
+
+# Resolve shared evaluator modules from the repository root.
+sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment
 
 from effectshield import next_report_path, read_cases
 from evaluate_repairs import CHECKERS, score_repair
-from isolation_rules import evaluate_isolation
 from repair_access import ROUTE_ACTIVATION, ROUTE_EDGE
 from repair_benchmark import REFERENCE_FIELDS, load_benchmark
 from repair_reference_access import match_access_reference
 from repair_reference_ids import match_reference_id
+
+evaluate_isolation = import_module("Rule-based.isolation_rules").evaluate_isolation
 
 
 def _check_assignment_repair(case, actions):

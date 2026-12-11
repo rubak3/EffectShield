@@ -8,8 +8,11 @@ import json
 from pathlib import Path
 import sys
 
+# Resolve shared evaluator modules from the repository root.
+sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
+
 from effectshield import PROJECT_DIR, evaluate_case, load_agents, next_report_path, read_cases, room_input_path
-from evaluate_effectshield import GROUND_TRUTH_FILES, show_progress
+from evaluate_effectshield import ground_truth_path, show_progress
 
 
 REFERENCE_FIELDS = {"iso": "repair_id", "med": "accepted_repair_id", "access": "acceptable_repair"}
@@ -35,7 +38,7 @@ def load_benchmark(rooms=REFERENCE_FIELDS, limit: int | None = None) -> list[Ann
     annotated = []
     for room in rooms:
         path = room_input_path(room)
-        labels = {row["sample_id"]: row for row in read_cases(path.with_name(GROUND_TRUTH_FILES[room]))}
+        labels = {row["sample_id"]: row for row in read_cases(ground_truth_path(path, room))}
         cases = read_cases(path)
         if set(labels) != {row["sample_id"] for row in cases}:
             raise ValueError(f"The {room} input and answer key contain different sample IDs.")

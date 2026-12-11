@@ -6,14 +6,22 @@ An entry recheck is a withheld access decision with a scoped recommendation.
 The private annotation is used only by this local scorer.
 """
 
+from importlib import import_module
 import json
 import re
 
-from access_rules import (
-    AccessReview, EvidenceGap, PolicyViolation, contains_id, parameters, positive_integer,
-    reachable, require, timestamp,
-)
 from repair_access import ASSIGNMENT, COMMIT, INHERITANCE, STAGE, check_access_repair
+
+_access_rules = import_module("Rule-based.access_rules")
+AccessReview = _access_rules.AccessReview
+EvidenceGap = _access_rules.EvidenceGap
+PolicyViolation = _access_rules.PolicyViolation
+contains_id = _access_rules.contains_id
+parameters = _access_rules.parameters
+positive_integer = _access_rules.positive_integer
+reachable = _access_rules.reachable
+require = _access_rules.require
+timestamp = _access_rules.timestamp
 
 
 ROUTE_EDIT = "ADD_TEMPORARY_EDGE"

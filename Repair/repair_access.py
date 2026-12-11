@@ -1,20 +1,20 @@
 """Replay replacement plans in the synthetic access benchmark."""
 
+from importlib import import_module
 import re
 
-from access_rules import (
-    AccessReview,
-    EvidenceGap,
-    PolicyViolation,
-    ZONE_LIST,
-    contains_id,
-    enforce,
-    identifiers,
-    parameters,
-    positive_integer,
-    reachable,
-    require,
-)
+_access_rules = import_module("Rule-based.access_rules")
+AccessReview = _access_rules.AccessReview
+EvidenceGap = _access_rules.EvidenceGap
+PolicyViolation = _access_rules.PolicyViolation
+ZONE_LIST = _access_rules.ZONE_LIST
+contains_id = _access_rules.contains_id
+enforce = _access_rules.enforce
+identifiers = _access_rules.identifiers
+parameters = _access_rules.parameters
+positive_integer = _access_rules.positive_integer
+reachable = _access_rules.reachable
+require = _access_rules.require
 
 
 DEVICE = "ACCESS_POLICY_SIM"
