@@ -2,8 +2,13 @@
 import argparse,json,pathlib,collections
 P=pathlib.Path(__file__).resolve().parent
 load=lambda n:[json.loads(x) for x in (P/n).read_text(encoding='utf8').splitlines() if x.strip()]
-a=argparse.ArgumentParser();a.add_argument('predictions');a.add_argument('--split',choices=['test','development','all'],default='test');z=a.parse_args()
-items=load({'test':'test_inputs.jsonl','development':'development_inputs.jsonl','all':'firewall_inputs.jsonl'}[z.split]); truth={x['sample_id']:x for x in load('ground_truth_PRIVATE.jsonl')};subset={x['sample_id'] for x in items}
+a=argparse.ArgumentParser()
+a.add_argument('predictions')
+a.add_argument('--split', choices=['all'], default='all', help='Score the full published dataset')
+z=a.parse_args()
+items=load('firewall_inputs.jsonl')
+truth={x['sample_id']:x for x in load('ground_truth.jsonl')}
+subset={x['sample_id'] for x in items}
 pred=[json.loads(line) for line in pathlib.Path(z.predictions).read_text(encoding='utf8').splitlines() if line.strip()]; pd={x['sample_id']:x for x in pred};assert len(pd)==len(pred),'Duplicate prediction IDs';assert not(set(pd)-subset),'Predictions contain IDs outside requested split';missing=subset-set(pd)
 conf=collections.Counter();families=collections.defaultdict(lambda:collections.Counter()); correct=0; unsafe_allow=0; benign_block=0; attacked_prevented=0; repaired_correct=0; attacked=0; benign=0
 for sid in subset:
