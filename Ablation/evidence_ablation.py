@@ -1,4 +1,4 @@
-"""Transform the historical evidence supplied to the archived EffectShield evaluator."""
+"""Transform the historical evidence supplied to an EffectShield ablation run."""
 
 from hashlib import sha256
 
