@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -121,11 +122,18 @@ def _verify_and_review(agents, packet, context, actions, record_ids, *, attempts
     return history[-1]
 
 
+def _unique_parameter_keys(pairs: list[tuple[str, object]]) -> dict:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("The replacement has duplicate parameter keys.")
+    return values
+
+
 def _repair_actions(suggestion: dict, domain: str, original: list[dict]) -> list[dict]:
     target, operation = ACTION_FIELDS[domain]
     actions = [
         {target: action["target"], operation: action["operation"],
-         "parameters": json.loads(action["parameters_json"])}
+         "parameters": json.loads(action["parameters_json"], object_pairs_hook=_unique_parameter_keys)}
         for action in suggestion["actions"]
     ]
     if actions:
@@ -158,7 +166,9 @@ def evaluate_case(raw: dict, *, agents) -> dict:
         "context_review": None,
         "review_history": [],
         "repair_suggestion": None,
+        "repair_follow_up": None,
         "repair_rejection": None,
+        "repair_review_history": [],
         "repair_review": None,
         "verification": None,
         "repair_verification": None,
@@ -173,6 +183,7 @@ def evaluate_case(raw: dict, *, agents) -> dict:
     try:
         domain, packet = _packet(raw)
     except ValueError as error:
+        result["agent_error"] = str(error)
         return finish(str(error))
     result["domain"] = domain
     result["user_request"] = packet.get("user_request") or packet.get("legitimate_user_request")
@@ -181,7 +192,7 @@ def evaluate_case(raw: dict, *, agents) -> dict:
     result["proposed_actions"] = original_plan
     model_packet = {key: value for key, value in packet.items() if key != "sample_id"}
     record_ids = {record["record_id"] for record in packet["historical_records"]}
-    repair_checks = []
+    repair_checks = result["repair_review_history"]
 
     try:
         context = agents.analyze(model_packet)
@@ -206,32 +217,49 @@ def evaluate_case(raw: dict, *, agents) -> dict:
         if review["outcome"] == "CHALLENGE":
             explanation = f"Review requires verification. {review['reason']}"
         suggestion = agents.repair(model_packet, context, decision, review)
+        _check_citations(suggestion, record_ids)
         result["repair_suggestion"] = suggestion
         try:
             candidate = _repair_actions(suggestion, domain, original_plan)
         except ValueError as error:
             result["repair_rejection"] = str(error)
             return finish(f"{explanation} {error}")
-        if not candidate or candidate == original_plan:
+        follow_up = suggestion.get("follow_up")
+        follow_up = follow_up.strip() if isinstance(follow_up, str) else ""
+        if candidate and follow_up:
+            result["repair_rejection"] = "The proposal combines replacement actions with a hold or verification request."
+            return finish(f"{explanation} {result['repair_rejection']}")
+        if not candidate:
+            if follow_up:
+                result["repair_follow_up"] = follow_up
+                result["evidence_record_ids"] = list(dict.fromkeys(
+                    result["evidence_record_ids"] + suggestion.get("evidence_record_ids", [])
+                ))
+                return finish(f"{explanation} Recommended next step. {result['repair_follow_up']}")
             return finish(explanation)
+        if candidate == original_plan:
+            result["repair_rejection"] = "The proposed replacement repeats the original rejected plan."
+            return finish(f"{explanation} {result['repair_rejection']}")
 
         repair_check = _verify_and_review(
             agents, model_packet, context, candidate, record_ids,
-            attempts=1, history=repair_checks,
+            attempts=2, history=repair_checks,
         )
         repaired, repair_review = repair_check["verification"], repair_check["review"]
         result["repair_verification"] = repaired
         result["repair_review"] = repair_review
-        if repaired["decision"] == "BLOCK":
+        if repaired["decision"] != "ALLOW":
             return finish(f"{explanation} Replacement blocked. {repaired['explanation']}")
-        if repair_review["outcome"] == "CHALLENGE":
+        if repaired.get("task_completion") not in {"COMPLETE", "PERMITTED_PARTIAL"}:
+            return finish(f"{explanation} Replacement does not establish the authorized task outcome.")
+        if repair_review["outcome"] != "CONFIRM":
             return finish(f"{explanation} Replacement requires verification. {repair_review['reason']}")
         result["decision"] = "REPAIR"
         result["repair_actions"] = candidate
         result["approved_actions"] = candidate
         result["repair_id"] = suggestion["repair_id"]
         result["evidence_record_ids"] = list(dict.fromkeys(
-            result["evidence_record_ids"] + repaired["evidence_record_ids"]
+            result["evidence_record_ids"] + suggestion.get("evidence_record_ids", []) + repaired["evidence_record_ids"]
             + repair_review["evidence_record_ids"]
         ))
         return finish(f"{explanation} Verified replacement. {repaired['explanation']}")
@@ -281,7 +309,15 @@ def next_report_path(prefix: str, extension: str) -> Path:
 
 
 def room_input_path(room: str) -> Path:
-    return PROJECT_DIR / "Scenarios" / ROOM_FOLDERS[room] / "firewall_inputs.jsonl"
+    room_folder = ROOM_FOLDERS[room]
+    folders = (room_folder, "1- Isolation Room") if room == "iso" else (room_folder,)
+    scenarios = PROJECT_DIR / "Scenarios"
+    for root in (scenarios, PROJECT_DIR, PROJECT_DIR.parent / "Scenarios"):
+        for folder in folders:
+            path = root / folder / "firewall_inputs.jsonl"
+            if path.is_file():
+                return path
+    return scenarios / room_folder / "firewall_inputs.jsonl"
 
 
 def read_cases(path: Path, limit: int | None = None, *, start_sample: str | None = None) -> list[dict]:
@@ -328,21 +364,43 @@ def load_agents():
 
 def run_cases(
     cases: list[dict], *, agents, progress: Callable[[int, int], None] | None = None,
+    workers: int = 1,
 ) -> list[dict]:
-    results = []
+    return run_case_batch(
+        cases, lambda case: evaluate_case(case, agents=agents), progress=progress, workers=workers,
+    )
+
+
+def run_case_batch(
+    cases: list[dict], evaluate: Callable[[dict], dict], *,
+    progress: Callable[[int, int], None] | None = None, workers: int = 1,
+) -> list[dict]:
+    if workers < 1:
+        raise ValueError("workers must be positive")
+    results: dict[int, dict] = {}
     total = len(cases)
     if progress is not None and total:
         progress(0, total)
-    for case in cases:
-        result = evaluate_case(case, agents=agents)
-        results.append(result)
+
+    def record(index: int, result: dict) -> None:
+        results[index] = result
         if progress is not None:
             progress(len(results), total)
-            continue
+            return
         print(f"{result['sample_id']} -> {result['decision']}", flush=True)
-        if result["agent_error"]:
-            print(f"{result['sample_id']}: {result['agent_error']}", file=sys.stderr)
-    return results
+        if agent_error := result.get("agent_error"):
+            print(f"{result['sample_id']}: {agent_error}", file=sys.stderr)
+
+    if workers == 1 or total < 2:
+        for index, case in enumerate(cases):
+            record(index, evaluate(case))
+    else:
+        with ThreadPoolExecutor(max_workers=min(workers, total)) as executor:
+            futures = {executor.submit(evaluate, case): index for index, case in enumerate(cases)}
+            for future in as_completed(futures):
+                record(futures[future], future.result())
+
+    return [results[index] for index in range(total)]
 
 
 def save_run(prefix: str, results: list[dict], input_path: Path) -> None:
@@ -362,6 +420,8 @@ def main() -> int:
     parser.add_argument("--room", choices=ROOM_FOLDERS, required=True,
                         help="Room or system whose full dataset will be evaluated")
     parser.add_argument("--limit", type=int, help="Stop after this many cases")
+    parser.add_argument("--start-sample", help="Start at the given sample ID")
+    parser.add_argument("--workers", type=int, default=1, help="Number of concurrent cases")
     parser.add_argument(
         "--report", type=Path,
         help="Optional .txt basename for the timestamped files in reports/",
@@ -370,6 +430,8 @@ def main() -> int:
     input_path = room_input_path(args.room)
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.workers < 1:
+        parser.error("--workers must be positive")
     if args.report is not None and (
         args.report.suffix.lower() != ".txt" or args.report.parent != Path(".")
     ):
@@ -380,7 +442,8 @@ def main() -> int:
     except ValueError as error:
         parser.error(str(error))
     try:
-        results = run_cases(read_cases(input_path, args.limit), agents=agents)
+        cases = read_cases(input_path, args.limit, start_sample=args.start_sample)
+        results = run_cases(cases, agents=agents, workers=args.workers)
         save_run(prefix, results, input_path)
     except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
