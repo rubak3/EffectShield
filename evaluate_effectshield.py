@@ -1,20 +1,35 @@
-#Score EffectShield's allow and intervention decisions against the room's answer key.
+"""Score EffectShield and its baselines against the room's answer key."""
 
 import argparse
+from importlib import import_module
 from pathlib import Path
 import sys
 
-from effectshield import ROOM_FOLDERS, load_agents, next_report_path, read_cases, room_input_path, run_cases
+from Ablation.evidence_ablation import ABLATIONS, ablate_evidence
+from effectshield import (
+    ROOM_FOLDERS,
+    load_agents,
+    next_report_path,
+    read_cases,
+    room_input_path,
+    run_case_batch,
+    run_cases,
+)
 from evaluation_workbook import save_evaluation_workbook
 
 
 INTERVENTIONS = {"BLOCK", "REPAIR"}
 DECISIONS = {"ALLOW"} | INTERVENTIONS
-GROUND_TRUTH_FILES = {
-    "iso": "ground_truth_PRIVATE.jsonl",
-    "med": "ground_truth.jsonl",
-    "access": "ground_truth_PRIVATE.jsonl",
-}
+GROUND_TRUTH_FILES = dict.fromkeys(ROOM_FOLDERS, "ground_truth.jsonl")
+
+
+def ground_truth_path(input_path: Path, room: str | None = None) -> Path:
+    """Resolve the published key or the filename used by older local datasets."""
+    published = input_path.with_name(GROUND_TRUTH_FILES.get(room, "ground_truth.jsonl"))
+    legacy = input_path.with_name("ground_truth_PRIVATE.jsonl")
+    if not published.is_file() and legacy.is_file():
+        return legacy
+    return published
 
 
 def load_expected(path: Path, cases: list[dict]) -> dict[str, str]:
@@ -64,25 +79,45 @@ def show_progress(completed: int, total: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--room", choices=ROOM_FOLDERS, required=True)
-    parser.add_argument("--rule-based", action="store_true", help="Use deterministic rules without calling the model")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--rule-based", action="store_true", help="Use deterministic rules without calling the model")
+    mode.add_argument("--single-llm", action="store_true", help="Use one model call per case")
+    mode.add_argument("--ablation", choices=ABLATIONS,
+                      help="Run EffectShield with history or structured provenance removed")
+    parser.add_argument("--workers", type=int, default=1, help="Maximum concurrent cases (default: 1)")
     parser.add_argument("--start-sample", metavar="CASE_ID", help="Start at this case ID, inclusive")
     parser.add_argument("--limit", type=int, help="Score at most N cases from the starting point")
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
+    if args.workers < 1:
+        parser.error("--workers must be positive")
 
-    input_path = room_input_path(args.room)
     try:
+        input_path = room_input_path(args.room)
         cases = read_cases(input_path, args.limit, start_sample=args.start_sample)
-        expected = load_expected(input_path.with_name(GROUND_TRUTH_FILES[args.room]), cases)
-        if args.rule_based:
-            from rule_based_firewall import run_rule_cases
+        expected = load_expected(ground_truth_path(input_path, args.room), cases)
 
-            results = run_rule_cases(cases, progress=show_progress)
+        prefix = f"evaluation-{args.room}"
+        if args.rule_based:
+            rule_firewall = import_module("Rule-based.rule_based_firewall")
+            results = run_case_batch(cases, rule_firewall.evaluate_rule_case,
+                                     progress=show_progress, workers=args.workers)
             prefix = f"evaluation-rules-{args.room}"
+        elif args.single_llm:
+            from Ablation.single_llm_firewall import run_single_llm_cases
+
+            results = run_single_llm_cases(
+                cases, model=load_agents(), progress=show_progress, workers=args.workers,
+            )
+            prefix = f"evaluation-single-llm-{args.room}"
         else:
-            results = run_cases(cases, agents=load_agents(), progress=show_progress)
-            prefix = f"evaluation-{args.room}"
+            if args.ablation:
+                cases = [ablate_evidence(case, args.ablation) for case in cases]
+                prefix = f"evaluation-ablation-{args.ablation}-{args.room}"
+            results = run_cases(
+                cases, agents=load_agents(), progress=show_progress, workers=args.workers,
+            )
         scored, summary = score_results(results, expected)
         workbook_path = next_report_path(prefix, ".xlsx")
         save_evaluation_workbook(workbook_path, scored)
