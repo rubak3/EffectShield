@@ -1,4 +1,4 @@
-"Synthetic hospital-room telemetry and command proposal types."
+"""Synthetic hospital-room telemetry and command proposal types."""
 
 from dataclasses import dataclass, replace
 
@@ -46,7 +46,7 @@ def make_room(scenario: str) -> RoomSnapshot:
 
 
 def advance(room: RoomSnapshot) -> RoomSnapshot:
-    "Advance the synthetic environment without applying agent proposals."
+    """Advance the synthetic environment without applying agent proposals."""
     tick = room.tick + 1
     readings = {
         name: replace(reading, observed_at_tick=tick)
